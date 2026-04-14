@@ -1,0 +1,539 @@
+// DataBase Structure  -------------------------------------------
+
+        Schema::create('tmt_party_orders', function (Blueprint $table) {
+            $table->id();
+
+            $table->foreignId('party_id')->constrained('parties');
+            $table->foreignId('brand_id')->constrained('brands');
+
+            $table->decimal('basic_rate', 10, 2);
+
+            $table->decimal('qty_booked', 10, 3);
+
+            $table->date('order_date');
+
+            $table->string('booked_by');
+            $table->string('tm_name');
+
+            $table->integer('division');
+            $table->string('material_type');
+
+            $table->boolean('section')->default(0);
+            $table->boolean('trade_type')->default(0);
+            $table->boolean('status')->default(1);
+
+            $table->foreignId('user_id')->constrained('users');
+
+            $table->timestamps();
+        });
+
+        ---------------------------
+
+        Schema::create('tmt_vendor_orders', function (Blueprint $table) {
+            $table->id();
+
+            $table->foreignId('plant_id')->constrained('plants');
+            $table->foreignId('brand_id')->constrained('brands');
+
+            $table->date('purchase_date');
+
+            $table->decimal('basic_rate', 10, 2);
+
+            $table->decimal('qty_booked', 8, 2);
+
+            $table->integer('division');
+            $table->string('material_type');
+
+            $table->tinyInteger('status')->default(1);
+
+            $table->foreignId('user_id')->constrained('users');
+
+            $table->timestamps();
+        });
+
+        ---------------------------
+
+        Schema::create('tmt_dispatch_orders', function (Blueprint $table) {
+            $table->id();
+            $table->foreignId('party_order_id')->constrained('tmt_party_orders')->cascadeOnDelete();
+            $table->foreignId('vendor_order_id')->nullable()->constrained('tmt_vendor_orders')->cascadeOnDelete();
+            $table->integer('billing_via');
+            $table->date('dispatch_date');
+            $table->decimal('sale_plus', 10, 2)->default(0);
+            $table->decimal('purchase_plus', 10, 2)->default(0);
+            $table->decimal('qty_booked', 10, 3);
+            $table->string('freight');
+            $table->tinyInteger('has_bill')->default(0);
+            $table->tinyInteger('vendorChanged')->default(0);
+            $table->foreignId('user_id')->constrained('users');
+            $table->tinyInteger('status')->default(1);
+            $table->timestamps();
+        });
+
+        ---------------------------
+
+        Schema::create('tmt_dispatch_section_details', function (Blueprint $table) {
+            $table->id();
+            $table->foreignId('dispatch_order_id')->constrained('tmt_dispatch_orders')->cascadeOnDelete();
+            $table->string('section');
+            $table->decimal('qty', 10, 3);
+            $table->string('unit');
+            $table->integer('gauge');
+            $table->timestamps();
+        });
+
+        ---------------------------
+
+        Schema::create('tmt_dispatch_do_details', function (Blueprint $table) {
+            $table->id();
+            $table->foreignId('dispatch_order_id')->constrained('tmt_dispatch_orders')->cascadeOnDelete()->unique();
+            $table->foreignId('plant_brand')->constrained('brands')->cascadeOnDelete();
+            $table->string('do_number');
+            $table->date('do_date');
+            $table->decimal('loading', 10, 2);
+            $table->decimal('insurance', 10, 2);
+            $table->string('payment_terms');
+            $table->string('vehicle_details');
+            $table->string('consignee_name');
+            $table->string('consignee_gst');
+            $table->string('consignee_address');
+            $table->timestamps();
+        });
+
+        ---------------------------
+
+        Schema::create('tmt_dispatch_bill_details', function (Blueprint $table) {
+            $table->id();
+            $table->foreignId('dispatch_order_id')->constrained('tmt_dispatch_orders')->cascadeOnDelete()->unique(); // one-to-one
+            $table->decimal('sale_bill_amount', 12, 2);
+            $table->decimal('purchase_bill_amount', 12, 2);
+            $table->boolean('including_above');
+            $table->date('invoice_date');
+            $table->string('invoice_number');
+            $table->integer('division')->nullable();
+            $table->date('payment_date')->nullable();
+            $table->decimal('payment_amount', 12, 2)->default(0);
+            $table->boolean('transport_payment');
+            $table->decimal('transport_bill_amount', 12, 2);
+            $table->boolean('transport_bill_paid');
+            $table->foreignId('bill_by')->nullable()->constrained('users')->nullOnDelete();
+            $table->foreignId('payment_by')->nullable()->constrained('users')->nullOnDelete();
+            $table->foreignId('transport_by')->nullable()->constrained('users')->nullOnDelete();
+            $table->timestamps();
+        });
+
+        ---------------------------
+
+        Schema::create('tmt_advance_payments', function (Blueprint $table) {
+            $table->id();
+            $table->integer('division');
+            $table->date('payment_date');
+            $table->decimal('amount', 12, 2);
+            $table->foreignId('user_id')->constrained('users')->cascadeOnDelete();
+            $table->timestamps();
+        });
+
+// Model Structure -------------------------------------------
+
+    //Party Model ----------------------------------------------------------------------
+
+        class TmtPartyOrder extends Model
+        {
+            use HasFactory;
+
+            protected $table = 'tmt_party_orders';
+
+            protected $fillable = [
+                'party_id',
+                'brand_id',
+                'basic_rate',
+                'qty_booked',
+                'order_date',
+                'booked_by',
+                'tm_name',
+                'division',
+                'material_type',
+                'section',
+                'trade_type',
+                'status',
+                'user_id',
+            ];
+
+            public function brand()
+            {
+                return $this->belongsTo(Brand::class);
+            }
+
+
+            public function party()
+            {
+                return $this->belongsTo(Party::class);
+            }
+
+            public function user()
+            {
+                return $this->belongsTo(User::class);
+            }
+
+            public function dispatchOrders()
+            {
+                return $this->hasMany(DispatchOrder::class, 'party_order_id')
+                            ->orderBy('dispatch_date', 'asc');
+            }
+
+
+            //accessors
+
+            //Do Qty Left = Booked Qty - Dispatched Qty (regardless of billing status)
+            public function getDoQtyLeftAttribute()
+            {
+                return $this->qty_booked - $this->dispatchOrders->sum('qty_booked');
+            }
+
+            //Qty Left = Booked Qty - Dispatched Qty with Bill (has_bill = 1)
+            public function getQtyLeftAttribute()
+            {
+                return $this->qty_booked - $this->dispatchOrders
+                    ->where('has_bill', 1)
+                    ->sum('qty_booked');
+            }
+
+        }
+
+    //Party Model End ----------------------------------------------------------------------
+
+    //Vendor Model End ----------------------------------------------------------------------
+
+        class TmtVendorOrder extends Model
+        {
+            use HasFactory;
+
+            protected $table = 'tmt_vendor_orders';
+
+            protected $fillable = [
+                'plant_id',
+                'brand_id',
+                'purchase_date',
+                'basic_rate',
+                'qty_booked',
+                'division',
+                'material_type',
+                'status',
+                'user_id',
+            ];
+
+            public function plant()
+            {
+                return $this->belongsTo(Plant::class);
+            }
+
+            public function brand()
+            {
+                return $this->belongsTo(Brand::class);
+            }
+
+            public function user()
+            {
+                return $this->belongsTo(User::class);
+            }
+
+            public function dispatchOrders()
+            {
+                return $this->hasMany(DispatchOrder::class, 'vendor_order_id')
+                            ->orderBy('dispatch_date', 'asc');
+            }
+
+        }
+
+
+    //Vendor Model End ----------------------------------------------------------------------
+
+
+    //DispatchOrder Model End ----------------------------------------------------------------------
+
+        class DispatchOrder extends Model
+        {
+            use HasFactory;
+
+            protected $table = 'tmt_dispatch_orders';
+
+            protected $fillable = [
+                'party_order_id',
+                'vendor_order_id',
+                'billing_via',
+                'dispatch_date',
+                'sale_plus',
+                'purchase_plus',
+                'qty_booked',
+                'freight',
+                'has_bill',
+                'vendorChanged',
+                'user_id',
+                'status',
+            ];
+
+            protected $casts = [
+                'dispatch_date' => 'date',
+                'has_bill' => 'boolean',
+            ];
+
+            public function partyOrder()
+            {
+                return $this->belongsTo(TmtPartyOrder::class, 'party_order_id');
+            }
+
+            public function vendorOrder()
+            {
+                return $this->belongsTo(TmtVendorOrder::class, 'vendor_order_id');
+            }
+
+            public function user()
+            {
+                return $this->belongsTo(User::class);
+            }
+
+            public function sectionDetails()
+            {
+                return $this->hasMany(TmtDispatchSectionDetail::class, 'dispatch_order_id');
+            }
+
+            public function doDetail()
+            {
+                return $this->hasOne(TmtDispatchDoDetail::class, 'dispatch_order_id');
+            }
+
+            public function billDetail()
+            {
+                return $this->hasOne(TmtDispatchBillDetail::class, 'dispatch_order_id');
+            }
+
+            // To update the qty_booked in the related party and vendor orders after creating/updating a dispatch order
+            public function refreshQtyBooked()
+            {
+                $totalQty = $this->sectionDetails()->sum('qty');
+
+                $this->update([
+                    'qty_booked' => $totalQty,
+                ]);
+            }
+
+
+            // Accessor to calculate the total sale bill amount from the related bill detail
+            public function getSaleBillAmountAttribute()
+            {
+                return $this->billDetail?->sale_bill_amount;
+            }
+
+            // Accessor to calculate the total purchase bill amount from the related bill detail
+            public function getPurchaseBillAmountAttribute()
+            {
+                return $this->billDetail?->purchase_bill_amount;
+            }
+
+            // Accessor to calculate the total purchase rate (basic + plus) for the dispatch order
+            public function getTotalPurchaseRateAttribute()
+            {
+                $basic = $this->vendorOrder?->basic_rate ?? 0;
+                $plus = $this->purchase_plus ?? 0;
+
+                return $basic + $plus;
+            }
+
+            // Accessor to get the formatted purchase rate with plus/minus sign and value in brackets
+            public function getFormattedPurchaseRateAttribute()
+            {
+                $basic = $this->vendorOrder?->basic_rate ?? 0;
+                $plus = $this->purchase_plus ?? 0;
+
+                $total = $basic + $plus;
+
+                if ($plus > 0) {
+                    return number_format($total, 2) . ' (+' . number_format($plus, 2) . ')';
+                }
+
+                if ($plus < 0) {
+                    return number_format($total, 2) . ' (-' . number_format(abs($plus), 2) . ')';
+                }
+
+                return number_format($total, 2);
+            }
+
+            // Accessor to calculate the total sale rate (basic + plus) for the dispatch order
+            public function getTotalSaleRateAttribute()
+            {
+                $basic = $this->partyOrder?->basic_rate ?? 0;
+                $plus = $this->sale_plus ?? 0;
+
+                return $basic + $plus;
+            }
+
+            // Accessor to get the formatted sale rate with plus/minus sign and value in brackets
+            public function getFormattedSaleRateAttribute()
+            {
+                $basic = $this->partyOrder?->basic_rate ?? 0;
+                $plus = $this->sale_plus ?? 0;
+
+                $total = $basic + $plus;
+
+                if ($plus > 0) {
+                    return number_format($total, 2) . ' (+' . number_format($plus, 2) . ')';
+                }
+
+                if ($plus < 0) {
+                    return number_format($total, 2) . ' (-' . number_format(abs($plus), 2) . ')';
+                }
+
+                return number_format($total, 2);
+            }
+
+        }
+
+
+    //DispatchOrder Model End ----------------------------------------------------------------------
+
+    //TmtDispatchBillDetail Model Start --------------------------------------------------
+
+        class TmtDispatchBillDetail extends Model
+        {
+            use HasFactory;
+
+            protected $table = 'tmt_dispatch_bill_details';
+
+            protected $fillable = [
+                'dispatch_order_id',
+                'sale_bill_amount',
+                'purchase_bill_amount',
+                'including_above',
+                'invoice_date',
+                'invoice_number',
+                'division',
+                'payment_date',
+                'payment_amount',
+                'transport_payment',
+                'transport_bill_amount',
+                'transport_bill_paid',
+                'payment_by',
+                'transport_by',
+                'bill_by',
+            ];
+
+            protected $casts = [
+                'invoice_date' => 'date',
+                'payment_date' => 'date',
+                'including_above' => 'boolean',
+                'transport_payment' => 'boolean',
+                'transport_bill_paid' => 'boolean',
+            ];
+
+            public function dispatchOrder()
+            {
+                return $this->belongsTo(DispatchOrder::class, 'dispatch_order_id');
+            }
+
+
+            public function getBalanceAttribute()
+            {
+                return ($this->sale_bill_amount ?? 0) - ($this->payment_amount ?? 0);
+            }
+        }
+
+
+    //TmtDispatchBillDetail Model End --------------------------------------------------------
+
+    //TmtDispatchDoDetail Model Start --------------------------------------------------------
+
+        class TmtDispatchDoDetail extends Model
+        {
+            use HasFactory;
+
+            protected $table = 'tmt_dispatch_do_details';
+
+            protected $fillable = [
+                'dispatch_order_id',
+                'do_number',
+                'do_date',
+                'plant_brand',
+                'loading',
+                'insurance',
+                'payment_terms',
+                'vehicle_details',
+                'consignee_name',
+                'consignee_gst',
+                'consignee_address',
+            ];
+
+            protected $casts = [
+                'do_date' => 'date',
+            ];
+
+            public function dispatchOrder()
+            {
+                return $this->belongsTo(DispatchOrder::class, 'dispatch_order_id');
+            }
+
+            public function brand()
+            {
+                return $this->belongsTo(Brand::class, 'plant_brand');
+            }
+        }
+
+    //TmtDispatchDoDetail Model End --------------------------------------------------------
+
+    //TmtDispatchSectionDetail Model Start --------------------------------------------------------
+    
+        class TmtDispatchSectionDetail extends Model
+        {
+            use HasFactory;
+
+            protected $table = 'tmt_dispatch_section_details';
+
+            protected $fillable = [
+                'dispatch_order_id',
+                'section',
+                'qty',
+                'unit',
+                'gauge',
+            ];
+
+            public function dispatchOrder()
+            {
+                return $this->belongsTo(DispatchOrder::class, 'dispatch_order_id');
+            }
+        }
+
+    //TmtDispatchSectionDetail Model End --------------------------------------------------------
+
+    //TmtAdvancePayment Model End --------------------------------------------------------
+
+        class TmtAdvancePayment extends Model
+        {
+            use HasFactory;
+
+            protected $table = 'tmt_advance_payments';
+
+            protected $fillable = [
+                'division',
+                'payment_date',
+                'amount',
+                'user_id',
+            ];
+
+            protected $casts = [
+                'payment_date' => 'date',
+                'amount' => 'decimal:2',
+            ];
+
+            public function user()
+            {
+                return $this->belongsTo(User::class);
+            }
+
+            public function getDivisionNameAttribute()
+            {
+                return config('formdata.divisions')[$this->division] ?? 'N/A';
+            }
+        }
+
+    //TmtAdvancePayment Model Start --------------------------------------------------------
+
+//Model Ends Here -------------------------------------------------------

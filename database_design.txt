@@ -1,0 +1,107 @@
+// Use DBML to define your database structure
+// Docs: https://dbml.dbdiagram.io/docs
+
+Project sauda_database {
+  database_type: 'MYSQL'
+  Note: 'To Manage the Database and Digram of the Primary Database Structure'
+}
+
+Table order_party_orders {
+  id integer [primary key]
+  brand_id integer [not null]
+  party_id integer [not null]
+  basic_rate decimal(10,2) [not null]
+  qty_booked decimal(10,3) [not null]
+  qty_lifted decimal(10,3) [not null]
+  order_date timestamp [not null]
+  booked_by varchar [not null]
+  tm_name varchar [not null]
+  division interger [not null]
+  material_type varchar [not null]
+  section_given boolean [not null]
+  trade_type boolean [not null]
+  status varchar
+  user_id integer [not null]
+  created_at timestamp
+}
+
+Table order_vendor_orders {
+  id integer [primary key]
+  plant_id integer [not null]
+  brand_id integer [not null]
+  purchase_date timestamp [not null]
+  basic_rate decimal(10,2) [not null]
+  qty_booked decimal(10,3) [not null]
+  qty_lifted decimal(10,3) [not null]
+  division interger [not null]
+  material_type varchar [not null]
+  status varchar
+  user_id integer [not null]
+  created_at timestamp
+}
+
+Table party_sale_orders {
+  id integer [primary key]
+  partyOrder_id integer [not null]
+  vendorOrder_id integer [not null]
+  dispatch_date timestamp [not null]
+  sale_plus decimal(10,2) [not null]
+  purchase_plus decimal(10,2) [not null]
+  qty_booked decimal(10,3) [not null]
+  freight_detials varchar [not null]
+  user_id integer [not null]
+  status varchar
+  created_at timestamp
+}
+
+
+Table sale_orders_billDetails {
+  id integer [primary key]
+  party_sale_orders_id integer [not null]
+  sale_billAmount decimal(10,2) [not null]
+  purchase_billAmount decimal(10,2) [not null]
+  invoice_date timestamp [not null]
+  invoice_number varchar [not null]
+  payment_date timestamp
+  payment_amount decimal(10,2) [default: 0]
+  including_above integer [not null]
+  transport_payment integer [not null]
+  transport_billAmount decimal(10,2) [not null]
+  created_at timestamp
+  updated_at timestamp
+}
+
+
+Table sale_orders_sectionsDetails {
+  id integer [primary key]
+  party_sale_orders_id integer [not null]
+  section varchar [not null]
+  qty decimal(10,3) [not null]
+  gauge integer [not null]
+  created_at timestamp
+  updated_at timestamp
+}
+
+Table sale_orders_doDetails {
+  id integer [primary key]
+  party_sale_orders_id integer [not null]
+  do_number varchar [not null]
+  do_date timestamp [not null]
+  plant_brand varchar [not null]
+  loading decimal(10,2) [not null]
+  insurance decimal(10,2) [not null]
+  payment_terms integer [not null]
+  vehicle_details integer [not null]
+  consignee_name integer [not null]
+  consignee_gst integer [not null]
+  consignee_address integer [not null]
+  created_at timestamp
+  updated_at timestamp
+}
+
+
+Ref: order_party_orders.id < party_sale_orders.partyOrder_id
+Ref: order_vendor_orders.id < party_sale_orders.vendorOrder_id
+Ref: party_sale_orders.id - sale_orders_billDetails.party_sale_orders_id
+Ref: party_sale_orders.id - sale_orders_sectionsDetails.party_sale_orders_id
+Ref: party_sale_orders.id - sale_orders_doDetails.party_sale_orders_id
